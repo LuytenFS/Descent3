@@ -71,6 +71,9 @@
 #include "renderer.h"
 #include "config.h"
 
+extern SDL_Window *GSDLWindow;
+extern uint32_t ddio_Flags;
+
 extern volatile struct tLnxKeys {
   union {
     int up_ticks;
@@ -340,51 +343,50 @@ static inline uint8_t sdlkeycode_to_keycode(uint32_t sdlkeycode) {
   return (uint8_t)rc;
 }
 
-bool sdlKeyFilter(const SDL_Event *event) {
+void sdlProcessKey(const SDL_Event *event) {
   uint8_t kc = 0;
 
+  // We only care about up/down events here
   if ((event->type != SDL_EVENT_KEY_UP) && (event->type != SDL_EVENT_KEY_DOWN))
-    return true;
+    return;
 
-  if (event->key.down) {
+  if (event->type == SDL_EVENT_KEY_DOWN) {
     if (event->key.repeat) {
-      return false; // ignore these, we only want to know if it's a first time pressed, not a key-repeat.
+      return; // Still ignore repeats
     }
+
     kc = sdlkeycode_to_keycode(event->key.key);
+
     if (event->key.mod & SDL_KMOD_CTRL) {
-      extern SDL_Window *GSDLWindow;
-      switch (kc) {
-      case KEY_G: // toggle grabbed input.
+      if (event->key.key == SDLK_G) { //
         bool grab = !ddio_MouseGetGrab();
         ddio_MouseSetGrab(grab);
-        SDL_SetWindowRelativeMouseMode(GSDLWindow, grab);
-        return false;
-      } // switch
-    }   // if
+        if (GSDLWindow) {
+          SDL_SetWindowRelativeMouseMode(GSDLWindow, grab);
+        }
+        return;
+      }
+    }
+    else if ((event->key.mod & SDL_KMOD_ALT) && (kc == KEY_ENTER || kc == KEY_PADENTER)) {
+      Game_fullscreen = !Game_fullscreen;
+      rend_SetFullScreen(Game_fullscreen);
+      return;
+    }
 
-    else if (event->key.mod & SDL_KMOD_ALT) {
-      if ((kc == KEY_ENTER) || (kc == KEY_PADENTER)) {
-        Game_fullscreen = !Game_fullscreen;
-        rend_SetFullScreen(Game_fullscreen);
-        return false;
-      } // if
-    }   // else if
-
+    // Standard key-down recording
     LKeys[kc].down_time = timer_GetTime();
     LKeys[kc].status = true;
     ddio_UpdateKeyState(kc, true);
 
-  } else {
+  } else { // SDL_EVENT_KEY_UP
     kc = sdlkeycode_to_keycode(event->key.key);
     if (LKeys[kc].status) {
       LKeys[kc].up_time = timer_GetTime();
       LKeys[kc].status = false;
       ddio_UpdateKeyState(kc, false);
-    } // if
+    }
   }
-
-  return false;
-} // sdlKeyFilter
+}
 
 bool ddio_sdl_InternalKeyInit(ddio_init_info *init_info) {
   // reset key list

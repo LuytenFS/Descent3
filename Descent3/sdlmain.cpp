@@ -50,6 +50,9 @@
 #include "debug.h"
 #endif
 
+extern SDL_Window *GSDLWindow;
+uint32_t ddio_Flags = 0;
+
 std::filesystem::path orig_pwd;
 
 static volatile char already_tried_signal_cleanup = 0;
@@ -176,35 +179,55 @@ public:
   }
 };
 
-bool sdlKeyFilter(const SDL_Event *event);
-bool sdlMouseButtonUpFilter(const SDL_Event *event);
-bool sdlMouseButtonDownFilter(const SDL_Event *event);
-bool sdlMouseWheelFilter(const SDL_Event *event);
-bool sdlMouseMotionFilter(const SDL_Event *event);
+void sdlProcessKey(const SDL_Event *event);
+void sdlProcessMouseButtonUp(const SDL_Event *event);
+void sdlProcessMouseButtonDown(const SDL_Event *event);
+void sdlProcessMouseWheel(const SDL_Event *event);
+void sdlProcessMouseMotion(const SDL_Event *event);
 
-bool SDLCALL d3SDLEventFilter(void *userdata, SDL_Event *event) {
-  switch (event->type) {
-  case SDL_EVENT_KEY_UP:
-  case SDL_EVENT_KEY_DOWN:
-    return (sdlKeyFilter(event));
-  case SDL_EVENT_JOYSTICK_BALL_MOTION:
-  case SDL_EVENT_MOUSE_MOTION:
-    return (sdlMouseMotionFilter(event));
-  case SDL_EVENT_MOUSE_BUTTON_UP:
-    return (sdlMouseButtonUpFilter(event));
-  case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    return (sdlMouseButtonDownFilter(event));
-  case SDL_EVENT_MOUSE_WHEEL:
-    return (sdlMouseWheelFilter(event));
-  case SDL_EVENT_QUIT:
-    SDL_Quit();
-    _exit(0);
-    break;
-  default:
-    break;
-  } // switch
+void D3_PollEvents(int current_flags) {
+  SDL_Event event;
+  while (SDL_PollEvent(&event)) {
+    switch (event.type) {
+    case SDL_EVENT_QUIT:
+      just_exit();
+      break;
 
-  return (1);
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+      // If we aren't in "No Mouse Grab" mode, lock the mouse to the window
+      if (GSDLWindow && !(current_flags & APPFLAG_NOMOUSECAPTURE)) {
+        SDL_SetWindowRelativeMouseMode(GSDLWindow, true);
+      }
+      break;
+
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+      if (GSDLWindow) {
+        SDL_SetWindowRelativeMouseMode(GSDLWindow, false);
+      }
+      break;
+
+    case SDL_EVENT_KEY_UP:
+    case SDL_EVENT_KEY_DOWN:
+      sdlProcessKey(&event);
+      break;
+
+    case SDL_EVENT_MOUSE_MOTION:
+      sdlProcessMouseMotion(&event);
+      break;
+
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+      sdlProcessMouseButtonUp(&event);
+      break;
+
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+      sdlProcessMouseButtonDown(&event);
+      break;
+
+    case SDL_EVENT_MOUSE_WHEEL:
+      sdlProcessMouseWheel(&event);
+      break;
+    }
+  }
 }
 
 //	---------------------------------------------------------------------------
@@ -250,8 +273,6 @@ int main(int argc, char *argv[]) {
     return (0);
   }
 
-  // !!! FIXME: Don't use an event filter!
-  SDL_SetEventFilter(d3SDLEventFilter, nullptr);
   install_signal_handlers();
 
   // Initialize our OS Object.  This could be a game dependant OS object, or a default OS object.
